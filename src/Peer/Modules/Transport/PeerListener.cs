@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
+using Common.Contracts.Media;
 using Common.Protocol;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -29,17 +31,27 @@ public class PeerListener(IConfiguration config, ChunkStore store, ILogger<PeerL
             {
                 client.ReceiveTimeout = 5000;
                 var stream = client.GetStream();
-                using var reader = new BinaryReader(stream);
-                using var writer = new BinaryWriter(stream);
+                using var reader = new BinaryReader(stream, Encoding.UTF8, true);
+                using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
 
                 if ((MessageType)reader.ReadByte() != MessageType.ChunkRequest) return;
                 var mediaId = reader.ReadString();
                 var index = reader.ReadInt32();
-                var data = await store.ReadAsync(mediaId, index, ct);
+
+                var data = Manifest.IsValidMediaId(mediaId) && index >= 0
+                    ? await store.ReadAsync(mediaId, index, ct)
+                    : null;
+
+                if (data is null)
+                {
+                    writer.Write((byte)MessageType.NotFound);
+                    writer.Flush();
+                    return;
+                }
 
                 writer.Write((byte)MessageType.ChunkResponse);
-                writer.Write(data?.Length ?? -1);
-                if (data is not null) writer.Write(data);
+                writer.Write(data.Length);
+                writer.Write(data);
                 writer.Flush();
             }
             catch (Exception e) when (e is IOException or SocketException or EndOfStreamException)

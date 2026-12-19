@@ -4,13 +4,26 @@ using Common.Protocol;
 
 namespace Peer.Modules.Transport;
 
+public enum ChunkFetchStatus
+{
+    Found,
+    NotFound,
+    Failed
+}
+
+public record ChunkFetchResult(ChunkFetchStatus Status, byte[]? Data = null);
+
 public static class PeerConnection
 {
-    public static async Task<byte[]?> FetchChunkAsync(string address, string mediaId, int index, CancellationToken ct)
+    public static async Task<ChunkFetchResult> FetchChunkAsync(string address, string mediaId, int index, CancellationToken ct)
     {
         var parts = address.Split(':');
+        if (parts.Length != 2 || !int.TryParse(parts[1], out var port))
+            return new ChunkFetchResult(ChunkFetchStatus.Failed);
+
         using var client = new TcpClient();
-        await client.ConnectAsync(parts[0], int.Parse(parts[1]), ct);
+        await client.ConnectAsync(parts[0], port, ct);
+        client.ReceiveTimeout = 5000;
 
         var stream = client.GetStream();
         using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
@@ -21,8 +34,20 @@ public static class PeerConnection
         writer.Write(index);
         writer.Flush();
 
-        if ((MessageType)reader.ReadByte() != MessageType.ChunkResponse) return null;
+        var type = (MessageType)reader.ReadByte();
+        if (type == MessageType.NotFound)
+            return new ChunkFetchResult(ChunkFetchStatus.NotFound);
+
+        if (type != MessageType.ChunkResponse)
+            return new ChunkFetchResult(ChunkFetchStatus.Failed);
+
         var length = reader.ReadInt32();
-        return length is < 0 or > Constants.ChunkSize ? null : reader.ReadBytes(length);
+        if (length is < 0 or > Constants.ChunkSize)
+            return new ChunkFetchResult(ChunkFetchStatus.Failed);
+
+        var data = reader.ReadBytes(length);
+        return data.Length == length
+            ? new ChunkFetchResult(ChunkFetchStatus.Found, data)
+            : new ChunkFetchResult(ChunkFetchStatus.Failed);
     }
 }
