@@ -1,8 +1,28 @@
+# .NET
 bin/
 obj/
+TestResults/
+*.db
+*.db-shm
+*.db-wal
+.vs/
+
+# Secrets / local config
+.env
+.env.*
+appsettings.Local.json
+
+# Peer runtime chunk storage
+data/
+data[0-9]*/
+
+# Web
 node_modules/
 dist/
-*.db
-data/
-data2/
-.vs/
+
+# Python / Recommender
+.venv/
+__pycache__/
+*.pyc
+Recommender/data/
+Recommender/*.zip

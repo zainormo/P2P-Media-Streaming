@@ -4,4 +4,8 @@
     <Project Path="src/Tracker/Tracker.csproj" />
     <Project Path="src/Peer/Peer.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Peer.Tests/Peer.Tests.csproj" />
+    <Project Path="tests/Tracker.Tests/Tracker.Tests.csproj" />
+  </Folder>
 </Solution>
