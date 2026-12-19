@@ -106,6 +106,24 @@ cd src/Web
 npm run build
 ```
 
+## Supported Media Format (Progressive Streaming)
+
+HTML5 `<video>` can only start playback before the full file finishes downloading if the MP4 metadata (`moov` atom) is placed at the beginning of the file (`faststart`). Prepare sample MP4s with FFmpeg:
+
+```bash
+ffmpeg -i in.mp4 -c copy -movflags +faststart out.mp4
+```
+
+To generate a small test clip from scratch:
+
+```bash
+ffmpeg -f lavfi -i testsrc=duration=15:size=640x360:rate=30 \
+  -c:v libopenh264 -b:v 1000k -pix_fmt yuv420p -movflags +faststart sample.mp4
+```
+*(Use `-c:v libx264` instead of `libopenh264` if your FFmpeg build includes x264.)*
+
+`StreamServer` supports HTTP `Range` requests (`206 Partial Content`, `Accept-Ranges: bytes`, `Content-Range`, `Content-Length`, `416` for invalid ranges, and `503` + `Retry-After: 1` if a requested chunk has not arrived within `Peer:ChunkWaitSeconds`). Live buffering and peer stats are exposed at `GET http://localhost:8090/status/{mediaId}`.
+
 ## Notes
 
 - Chunk size is standardized at **512 KB (`524288` bytes)** in `src/Common/Protocol/Constants.cs`.

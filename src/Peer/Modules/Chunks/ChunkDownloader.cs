@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using Common.Contracts.Peers;
 using Common.DataStructures;
@@ -10,17 +11,51 @@ using Peer.Modules.Transport;
 
 namespace Peer.Modules.Chunks;
 
+public record DownloadStatus(
+    string MediaId,
+    int DownloadedChunks,
+    int TotalChunks,
+    int ActivePeers,
+    int HashMismatches,
+    int FalsePositives);
+
 public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfiguration config, ILogger<ChunkDownloader> log) : BackgroundService
 {
+    readonly ConcurrentDictionary<string, int> playbackCursors = new();
+    readonly ConcurrentDictionary<string, int> activePeers = new();
+    readonly SemaphoreSlim wakeSignal = new(0, 1);
+
     int hashMismatches;
     int falsePositives;
-    int playbackCursor;
 
     public int HashMismatches => Volatile.Read(ref hashMismatches);
     public int FalsePositives => Volatile.Read(ref falsePositives);
 
-    public void SetPlaybackCursor(int chunkIndex) =>
-        Volatile.Write(ref playbackCursor, Math.Max(0, chunkIndex));
+    public void SetPlaybackCursor(string mediaId, int chunkIndex)
+    {
+        var clamped = Math.Max(0, chunkIndex);
+        var previous = playbackCursors.GetOrAdd(mediaId, 0);
+        playbackCursors[mediaId] = clamped;
+
+        if (clamped != previous)
+        {
+            log.LogInformation("Prioritizing playback window for {MediaId} at chunk {Chunk}.", mediaId, clamped);
+            if (wakeSignal.CurrentCount == 0)
+            {
+                try { wakeSignal.Release(); }
+                catch (SemaphoreFullException) { }
+            }
+        }
+    }
+
+    public DownloadStatus GetStatus(string mediaId) =>
+        new(
+            mediaId,
+            store.Available(mediaId).Length,
+            store.Total(mediaId),
+            activePeers.GetValueOrDefault(mediaId, 0),
+            HashMismatches,
+            FalsePositives);
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -42,7 +77,7 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
                 if (manifest is null)
                 {
                     log.LogInformation("Waiting for manifest for {MediaId}...", mediaId);
-                    await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                    await WaitAsync(TimeSpan.FromSeconds(2), ct);
                     continue;
                 }
 
@@ -69,6 +104,7 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
                 var remaining = Enumerable.Range(0, manifest.ChunkCount).Count(i => !store.Has(mediaId, i));
                 if (remaining == 0)
                 {
+                    activePeers[mediaId] = 0;
                     log.LogInformation("Completed verified download of {MediaId} ({Chunks} chunks, {Mismatches} hash mismatches, {FalsePositives} Bloom false positives).",
                         mediaId, manifest.ChunkCount, HashMismatches, FalsePositives);
                     return;
@@ -78,6 +114,7 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
                     .Where(p => p.PeerId != self)
                     .Select(p => new PeerView(p, TryBuildFilter(p)))
                     .ToList();
+                activePeers[mediaId] = swarm.Count;
 
                 var rarityCounts = new int[manifest.ChunkCount];
                 for (var i = 0; i < manifest.ChunkCount; i++)
@@ -94,7 +131,7 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
                 var attemptedThisRound = new HashSet<int>();
                 while (!ct.IsCancellationRequested)
                 {
-                    var cursor = Volatile.Read(ref playbackCursor);
+                    var cursor = playbackCursors.GetValueOrDefault(mediaId, 0);
                     if (!scheduler.TryPickNext(cursor, windowSize, attemptedThisRound, out var index, out var rarity, out var reason))
                         break;
 
@@ -155,7 +192,18 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
                 log.LogWarning("Tracker unreachable: {Message}", e.Message);
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(2), ct);
+            await WaitAsync(TimeSpan.FromSeconds(2), ct);
+        }
+    }
+
+    async Task WaitAsync(TimeSpan delay, CancellationToken ct)
+    {
+        try
+        {
+            await wakeSignal.WaitAsync(delay, ct);
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 
