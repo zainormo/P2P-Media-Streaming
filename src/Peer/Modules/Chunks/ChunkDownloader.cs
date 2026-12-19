@@ -1,4 +1,6 @@
 using System.Net.Sockets;
+using Common.Contracts.Peers;
+using Common.DataStructures;
 using Common.Protocol;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -11,8 +13,14 @@ namespace Peer.Modules.Chunks;
 public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfiguration config, ILogger<ChunkDownloader> log) : BackgroundService
 {
     int hashMismatches;
+    int falsePositives;
+    int playbackCursor;
 
     public int HashMismatches => Volatile.Read(ref hashMismatches);
+    public int FalsePositives => Volatile.Read(ref falsePositives);
+
+    public void SetPlaybackCursor(int chunkIndex) =>
+        Volatile.Write(ref playbackCursor, Math.Max(0, chunkIndex));
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -23,6 +31,9 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
     async Task DownloadAsync(string mediaId, CancellationToken ct)
     {
         var self = config["Peer:Id"];
+        var windowSize = Math.Max(1, config.GetValue("Peer:PlaybackWindowChunks", 3));
+        ChunkScheduler? scheduler = null;
+
         while (!ct.IsCancellationRequested)
         {
             try
@@ -45,25 +56,71 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
                 await store.SaveManifestAsync(manifest, ct);
                 store.SetTotal(mediaId, manifest.ChunkCount);
 
-                var missing = Enumerable.Range(0, manifest.ChunkCount).Where(i => !store.Has(mediaId, i)).ToList();
-                if (missing.Count == 0)
+                if (scheduler is null || scheduler.TotalChunks != manifest.ChunkCount)
                 {
-                    log.LogInformation("Completed verified download of {MediaId} ({Chunks} chunks, {Mismatches} hash mismatches).",
-                        mediaId, manifest.ChunkCount, HashMismatches);
+                    scheduler = new ChunkScheduler(manifest.ChunkCount);
+                    for (var i = 0; i < manifest.ChunkCount; i++)
+                    {
+                        if (store.Has(mediaId, i))
+                            scheduler.MarkCompleted(i);
+                    }
+                }
+
+                var remaining = Enumerable.Range(0, manifest.ChunkCount).Count(i => !store.Has(mediaId, i));
+                if (remaining == 0)
+                {
+                    log.LogInformation("Completed verified download of {MediaId} ({Chunks} chunks, {Mismatches} hash mismatches, {FalsePositives} Bloom false positives).",
+                        mediaId, manifest.ChunkCount, HashMismatches, FalsePositives);
                     return;
                 }
 
-                var swarm = (await tracker.SwarmAsync(mediaId, ct)).Where(p => p.PeerId != self).ToList();
-                foreach (var index in missing)
+                var swarm = (await tracker.SwarmAsync(mediaId, ct))
+                    .Where(p => p.PeerId != self)
+                    .Select(p => new PeerView(p, TryBuildFilter(p)))
+                    .ToList();
+
+                var rarityCounts = new int[manifest.ChunkCount];
+                for (var i = 0; i < manifest.ChunkCount; i++)
                 {
-                    var expectedHash = manifest.ChunkHashes[index];
-                    foreach (var peer in swarm.Where(p => p.Chunks.Contains(index)))
+                    if (scheduler.IsCompleted(i)) continue;
+                    foreach (var peer in swarm)
                     {
-                        var result = await TryFetchAsync(peer.Address, mediaId, index, ct);
+                        if (peer.MightHave(i))
+                            rarityCounts[i]++;
+                    }
+                }
+                scheduler.UpdateAvailability(rarityCounts);
+
+                var attemptedThisRound = new HashSet<int>();
+                while (!ct.IsCancellationRequested)
+                {
+                    var cursor = Volatile.Read(ref playbackCursor);
+                    if (!scheduler.TryPickNext(cursor, windowSize, attemptedThisRound, out var index, out var rarity, out var reason))
+                        break;
+
+                    var candidates = swarm.Where(p => p.MightHave(index)).ToList();
+                    var expectedHash = manifest.ChunkHashes[index];
+                    var downloaded = false;
+
+                    foreach (var peer in candidates)
+                    {
+                        log.LogInformation("Selected chunk {Index}/{Last} for {MediaId} via {Reason} (rarity={Rarity}) from {Peer} ({Address}).",
+                            index, manifest.ChunkCount - 1, mediaId, reason, rarity, peer.Info.PeerId, peer.Info.Address);
+
+                        var result = await TryFetchAsync(peer.Info.Address, mediaId, index, ct);
                         if (result.Status == ChunkFetchStatus.NotFound)
                         {
-                            log.LogInformation("Peer {Peer} ({Address}) reported NotFound for {MediaId} chunk {Index}. Trying next peer.",
-                                peer.PeerId, peer.Address, mediaId, index);
+                            if (peer.Filter is not null)
+                            {
+                                var fp = Interlocked.Increment(ref falsePositives);
+                                log.LogInformation("Bloom filter false positive: {Peer} returned NotFound for {MediaId} chunk {Index} (total false positives: {Count}). Trying next peer.",
+                                    peer.Info.PeerId, mediaId, index, fp);
+                            }
+                            else
+                            {
+                                log.LogInformation("Peer {Peer} returned NotFound for {MediaId} chunk {Index}. Trying next peer.",
+                                    peer.Info.PeerId, mediaId, index);
+                            }
                             continue;
                         }
 
@@ -74,14 +131,22 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
                         {
                             var count = Interlocked.Increment(ref hashMismatches);
                             log.LogWarning("SHA-256 mismatch for {MediaId} chunk {Index} from {Peer} ({Address}) — discarded (total mismatches: {Count}). Trying another peer.",
-                                mediaId, index, peer.PeerId, peer.Address, count);
+                                mediaId, index, peer.Info.PeerId, peer.Info.Address, count);
                             continue;
                         }
 
                         await store.WriteAsync(mediaId, index, result.Data, ct);
-                        log.LogInformation("Verified chunk {Index}/{Last} for {MediaId} from {Peer}.",
-                            index, manifest.ChunkCount - 1, mediaId, peer.PeerId);
+                        scheduler.MarkCompleted(index);
+                        log.LogInformation("Verified chunk {Index}/{Last} for {MediaId} from {Peer} ({Reason}, rarity={Rarity}).",
+                            index, manifest.ChunkCount - 1, mediaId, peer.Info.PeerId, reason, rarity);
+                        downloaded = true;
                         break;
+                    }
+
+                    if (!downloaded)
+                    {
+                        attemptedThisRound.Add(index);
+                        scheduler.Requeue(index);
                     }
                 }
             }
@@ -90,7 +155,22 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
                 log.LogWarning("Tracker unreachable: {Message}", e.Message);
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            await Task.Delay(TimeSpan.FromSeconds(2), ct);
+        }
+    }
+
+    static BloomFilter? TryBuildFilter(AnnounceRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.BloomFilterBits) || request.BloomFilterHashCount < 1)
+            return null;
+
+        try
+        {
+            return BloomFilter.FromBase64(request.BloomFilterBits, request.BloomFilterHashCount);
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException)
+        {
+            return null;
         }
     }
 
@@ -104,5 +184,11 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
         {
             return new ChunkFetchResult(ChunkFetchStatus.Failed);
         }
+    }
+
+    sealed record PeerView(AnnounceRequest Info, BloomFilter? Filter)
+    {
+        public bool MightHave(int chunkIndex) =>
+            Filter is not null ? Filter.MightContain(chunkIndex) : Info.Chunks.Contains(chunkIndex);
     }
 }

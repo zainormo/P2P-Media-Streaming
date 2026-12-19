@@ -1,4 +1,5 @@
 using Common.Contracts.Peers;
+using Common.DataStructures;
 using Common.Protocol;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -19,7 +20,24 @@ public class HeartbeatService(TrackerClient tracker, ChunkStore store, IConfigur
             {
                 await tracker.RegisterAsync(info, ct);
                 foreach (var id in store.MediaIds())
-                    await tracker.AnnounceAsync(new AnnounceRequest(info.PeerId, info.Address, id, store.Total(id), store.Available(id)), ct);
+                {
+                    var total = store.Total(id);
+                    var available = store.Available(id);
+                    var filter = new BloomFilter(Math.Max(1, total), falsePositiveRate: 0.01);
+                    foreach (var chunkIndex in available)
+                        filter.Add(chunkIndex);
+
+                    await tracker.AnnounceAsync(
+                        new AnnounceRequest(
+                            info.PeerId,
+                            info.Address,
+                            id,
+                            total,
+                            available,
+                            filter.ToBase64(),
+                            filter.HashCount),
+                        ct);
+                }
             }
             catch (HttpRequestException e)
             {
