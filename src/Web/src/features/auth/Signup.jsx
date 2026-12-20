@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import AnimatedContent from '../../shared/components/AnimatedContent'
 import Navbar from '../../shared/components/Navbar'
+import Footer from '../../shared/components/Footer'
 import { useAuth } from './useAuth'
 
 export default function Signup() {
@@ -38,6 +39,7 @@ export default function Signup() {
         </form>
         <p className="muted">Already a member? <Link to="/login">Sign in</Link></p>
       </AnimatedContent>
+      <Footer />
     </main>
   )
 }

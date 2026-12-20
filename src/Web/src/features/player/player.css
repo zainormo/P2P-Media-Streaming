@@ -1,32 +1,37 @@
-.player { width: min(1100px, 94vw); margin: 0 auto 16px; background: #000; border-radius: 6px; display: block; }
-
-.stream-status {
-  width: min(1100px, 94vw);
-  margin: 0 auto 40px;
-  padding: 12px 16px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 0.9rem;
-}
-
-.stream-status-bar {
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  overflow: hidden;
-  margin-bottom: 10px;
-}
-
-.stream-status-fill {
-  height: 100%;
-  background: #e50914;
-  transition: width 0.3s ease;
-}
-
-.stream-status-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-  opacity: 0.9;
-}
+.player-page { background: radial-gradient(ellipse at 50% 0%,#171920,#08090c 62%); }
+.player-page .bar { padding: 16px clamp(20px,5vw,76px); }
+.player-layout { width: min(1320px,94vw); margin: 18px auto 54px; display: grid; grid-template-columns: minmax(0,1fr) 280px; gap: 24px; align-items: start; }
+.player-main { min-width: 0; }
+.player-title { margin: 0 0 14px; }
+.player-title h1 { font-size: clamp(1.7rem,3vw,2.8rem); letter-spacing: -.04em; margin-bottom: 7px; }
+.player-title > p:last-child { color: #aeb2bc; font-size: .87rem; }
+.player { width: 100%; aspect-ratio: 16/9; margin: 0; display: block; background: #000; border-radius: 9px; box-shadow: 0 22px 70px #0009; }
+.stream-panel { margin-top: 40px; padding: 20px; border: 1px solid #2c3039; border-radius: 9px; background: #12141ae8; }
+.stream-panel-heading { display: flex; align-items: center; gap: 9px; padding-bottom: 17px; border-bottom: 1px solid #ffffff12; font-weight: 800; font-size: .74rem; letter-spacing: .14em; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #63d598; box-shadow: 0 0 12px #63d598; }
+.stream-progress { padding: 19px 0; }
+.stream-progress-label { display: flex; justify-content: space-between; margin-bottom: 9px; font-size: .82rem; color: #c3c6ce; }
+.stream-progress-label b { color: #fff; }
+.stream-status-bar { width: 100%; height: 7px; background: #333640; border-radius: 99px; overflow: hidden; margin-bottom: 8px; }
+.stream-status-fill { height: 100%; background: linear-gradient(90deg,#b61222,#ff4c56); transition: width .3s ease; }
+.stream-progress small { color: #9296a1; font-size: .7rem; }
+.stream-stats { display: grid; gap: 0; }
+.stream-stats > div { display: flex; justify-content: space-between; gap: 12px; padding: 13px 0; border-top: 1px solid #ffffff10; font-size: .78rem; }
+.stream-stats dt { color: #aeb2bc; }
+.stream-stats dd { color: #f0f1f4; font-weight: 700; }
+.verified-note, .stream-wait { margin-top: 16px; color: #8e939f; font-size: .72rem; line-height: 1.5; }
+.peer-error { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 18px; margin-top: 14px; border: 1px solid #7b343a; border-radius: 7px; background: #38171b; color: #fff; }
+.peer-error span { flex: 1 1 280px; color: #d7bbc0; font-size: .82rem; }
+.peer-online { background: #211f16; border-color: #6b592a; }
+.player-rating { display: flex; justify-content: space-between; gap: 18px; align-items: center; margin-top: 20px; padding: 17px 20px; border: 1px solid #2d3038; border-radius: 8px; background: #111319; }
+.player-rating .eyebrow { margin: 0 0 4px; }
+.rating-stars { display: flex; gap: 4px; }
+.rating-stars button { border: 0; padding: 1px; background: transparent; color: #737783; font-size: 1.65rem; cursor: pointer; }
+.rating-stars button:hover, .rating-stars button.active { color: #e7c36f; }
+.rating-message { color: #9da2ad; font-size: .78rem; }
+.no-video-player { min-height: 400px; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 30px; background: radial-gradient(circle at 50% 45%,#292531,#0c0d11 58%); border: 1px solid #30313a; border-radius: 8px; text-align: center; }
+.no-video-player > span { color: #d95460; font-size: 3rem; }
+.no-video-player p, .player-message { color: #a9adb7; }
+.player-message { margin: auto; }
+@media (max-width: 900px) { .player-layout { grid-template-columns: 1fr; } .stream-panel { margin-top: 0; } }
+@media (max-width: 560px) { .player-layout { width: 100%; margin-top: 5px; } .player-title, .player-rating, .stream-panel { margin-left: 15px; margin-right: 15px; } .player-rating { align-items: start; flex-direction: column; } }

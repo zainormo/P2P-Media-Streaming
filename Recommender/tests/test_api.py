@@ -34,6 +34,11 @@ def test_from_ratings_folds_in_five_items():
     assert not ({1, 2, 3, 4, 5} & {row["item_id"] for row in result})
 
 
+def test_free_video_genre_ratings_can_fold_in():
+    request = RatingsRequest(ratings=[UserRating(genres=["Animation", "Comedy"], rating=5) for _ in range(5)], n=4)
+    assert len(recommend_from_ratings(request)["items"]) == 4
+
+
 def test_similar_keeps_minimum_rating_filter():
     data = load_assets()
     for item in similar(1, n=50):

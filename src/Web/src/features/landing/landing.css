@@ -1,21 +1,13 @@
-.hero {
-  background:
-    linear-gradient(to bottom, rgba(0,0,0,.85), rgba(0,0,0,.55) 40%, rgba(0,0,0,.9)),
-    radial-gradient(circle at 20% 30%, #3b0a12, transparent 50%),
-    radial-gradient(circle at 80% 70%, #0b1a3b, transparent 50%),
-    #0a0a0a;
-}
-.hero::after {
-  content: '';
-  position: absolute;
-  left: -10%; right: -10%; bottom: 0; height: 120px;
-  border-top: 3px solid #e50914;
-  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
-  background: linear-gradient(to bottom, #1a1038, #000);
-}
-.hero-content { margin: auto; max-width: 780px; padding: 0 24px 120px; text-align: center; z-index: 2; }
-.hero-content h1 { font-size: clamp(2.2rem, 6vw, 4rem); font-weight: 900; line-height: 1.1; margin-bottom: 20px; }
-.hero-content h3 { font-size: 1.25rem; margin-bottom: 28px; }
-.hero-content p { margin-bottom: 20px; }
-.cta { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-.cta input { flex: 1 1 320px; max-width: 460px; }
+.hero { background: linear-gradient(180deg,#07080bd9,#07080b40 36%,#090a0df5 93%),radial-gradient(ellipse at 60% 45%,#4b1d28 0,transparent 45%),radial-gradient(ellipse at 20% 80%,#111b31 0,transparent 50%),#090a0d; }
+.hero::after { content: ''; position: absolute; left: -10%; right: -10%; bottom: 0; height: 100px; border-top: 2px solid #e82030; border-radius: 50% 50% 0 0 / 100% 100% 0 0; background: linear-gradient(to bottom,#18101b,#090a0d); opacity: .8; }
+.hero-content { margin: auto; max-width: 870px; padding: 20px 24px 130px; text-align: center; z-index: 2; }
+.hero-content h1 { font-size: clamp(2.8rem,7vw,6rem); font-weight: 900; line-height: .98; letter-spacing: -.055em; margin: 10px auto 22px; }
+.hero-content h3 { font-size: clamp(1rem,2vw,1.3rem); color: #e3e3e8; margin-bottom: 17px; font-weight: 650; }
+.hero-content > p:not(.eyebrow) { max-width: 650px; color: #b9bbc5; line-height: 1.65; margin: auto auto 22px; }
+.cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.cta input { flex: 1 1 320px; max-width: 445px; min-height: 54px; background: #121318d9; }
+.cta .btn { gap: 20px; min-height: 54px; padding-left: 22px; padding-right: 22px; }
+.cta .btn span { font-size: 1.5rem; line-height: .5; }
+.landing-proof { position: relative; z-index: 2; display: flex; justify-content: center; gap: clamp(20px,7vw,95px); flex-wrap: wrap; padding: 0 20px 24px; color: #9b9da8; font-size: .68rem; letter-spacing: .2em; }
+.hero > .site-footer { position: relative; z-index: 2; text-align: center; border-top: 0; padding-top: 8px; }
+@media (max-width: 560px) { .hero-content { padding-bottom: 115px; } .hero-content h1 { font-size: 3.2rem; } .cta { flex-direction: column; } .cta input, .cta .btn { width: 100%; max-width: none; } .landing-proof { gap: 11px 22px; font-size: .59rem; } }

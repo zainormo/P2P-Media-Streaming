@@ -4,17 +4,23 @@ const base = import.meta.env.VITE_STREAM_URL ?? 'http://localhost:8090'
 
 export function usePeerStream(mediaId) {
   const [status, setStatus] = useState(null)
+  const [peerRunning, setPeerRunning] = useState(null)
+  const [retryToken, setRetryToken] = useState(0)
 
   useEffect(() => {
     let active = true
+    setPeerRunning(null)
+    setStatus(null)
+    if (!mediaId) return () => { active = false }
     const fetchStatus = () => {
-      fetch(`${base}/status/${encodeURIComponent(mediaId)}`)
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (active) setStatus(data)
+      fetch(`${base}/status/${encodeURIComponent(mediaId)}`, { cache: 'no-store' })
+        .then(async res => {
+          if (active) setPeerRunning(true)
+          if (res.ok) setStatus(await res.json())
+          else setStatus(null)
         })
         .catch(() => {
-          if (active) setStatus(null)
+          if (active) { setStatus(null); setPeerRunning(false) }
         })
     }
 
@@ -24,7 +30,7 @@ export function usePeerStream(mediaId) {
       active = false
       clearInterval(timer)
     }
-  }, [mediaId])
+  }, [mediaId, retryToken])
 
-  return { src: `${base}/${encodeURIComponent(mediaId)}`, status }
+  return { src: mediaId ? `${base}/${encodeURIComponent(mediaId)}` : '', status, peerRunning, retryToken, retry: () => setRetryToken(x => x + 1) }
 }

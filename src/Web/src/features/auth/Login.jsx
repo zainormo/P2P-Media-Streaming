@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import AnimatedContent from '../../shared/components/AnimatedContent'
 import Navbar from '../../shared/components/Navbar'
+import Footer from '../../shared/components/Footer'
 import { useAuth } from './useAuth'
 
 export default function Login() {
@@ -33,6 +34,7 @@ export default function Login() {
         </form>
         <p className="muted">New to Stremix? <Link to="/signup">Sign up now</Link></p>
       </AnimatedContent>
+      <Footer />
     </main>
   )
 }

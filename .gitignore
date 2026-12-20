@@ -10,6 +10,7 @@ TestResults/
 # Secrets / local config
 .env
 .env.*
+!.env.example
 appsettings.Local.json
 
 # Peer runtime chunk storage

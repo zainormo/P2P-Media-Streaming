@@ -72,8 +72,9 @@ def valid_n(n):
 
 
 class UserRating(BaseModel):
-    item_id: int = Field(ge=1)
+    item_id: int | None = Field(default=None, ge=1)
     rating: float = Field(ge=1, le=5)
+    genres: list[str] = Field(default_factory=list, max_length=20)
 
 
 class RatingsRequest(BaseModel):
@@ -120,18 +121,33 @@ def recommend_from_ratings(request: RatingsRequest):
     data = load_assets()
     ts = data["model"].trainset
     known = {}
+    factor_rows = []
     for rating in request.ratings:
-        if rating.item_id not in data["movies"].index:
-            raise HTTPException(400, f"Unknown MovieLens item_id: {rating.item_id}")
-        known[rating.item_id] = rating.rating
-    factors, residuals = [], []
-    for item_id, value in known.items():
-        try:
-            inner = ts.to_inner_iid(item_id)
-        except ValueError:
-            continue
-        factors.append(data["model"].qi[inner])
-        residuals.append(value - ts.global_mean - data["model"].bi[inner])
+        if rating.item_id is not None:
+            if rating.item_id not in data["movies"].index:
+                raise HTTPException(400, f"Unknown MovieLens item_id: {rating.item_id}")
+            known[rating.item_id] = rating.rating
+            try:
+                inner = ts.to_inner_iid(rating.item_id)
+            except ValueError:
+                continue
+            factor_rows.append((data["model"].qi[inner], rating.rating - ts.global_mean - data["model"].bi[inner]))
+        elif rating.genres:
+            matching = [item_id for item_id in data["items"]
+                        if any(g.casefold() == wanted.casefold() for wanted in rating.genres
+                               for g in data["movies"].loc[item_id, "genres"])]
+            inners = []
+            for item_id in matching:
+                try: inners.append(ts.to_inner_iid(item_id))
+                except ValueError: continue
+            if inners:
+                factor = np.mean(data["model"].qi[inners], axis=0)
+                item_bias = float(np.mean(data["model"].bi[inners]))
+                factor_rows.append((factor, rating.rating - ts.global_mean - item_bias))
+        else:
+            raise HTTPException(400, "Each rating needs an item_id or a genre list")
+    factors = [row[0] for row in factor_rows]
+    residuals = [row[1] for row in factor_rows]
     if len(factors) < 1:
         raise HTTPException(400, "At least one rated item must exist in the SVD training data")
     q = np.asarray(factors)

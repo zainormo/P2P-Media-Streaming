@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import AnimatedContent from '../../shared/components/AnimatedContent'
 import Navbar from '../../shared/components/Navbar'
+import Footer from '../../shared/components/Footer'
 
 export default function Landing() {
   const [email, setEmail] = useState('')
@@ -28,14 +29,17 @@ export default function Landing() {
         threshold={0.1}
         className="hero-content"
       >
-        <h1>Unlimited streams, shared by peers, and more</h1>
-        <h3>Free to start. Cancel anytime.</h3>
-        <p>Ready to watch? Enter your email to create or restart your membership.</p>
+        <p className="eyebrow">A DIFFERENT WAY TO DISCOVER FILM</p>
+        <h1>Great stories travel together.</h1>
+        <h3>Discover a film. Find your people. Stream peer to peer.</h3>
+        <p>Personalized picks powered by your ratings, with independent demo films streamed from the Stremix peer network.</p>
         <form className="cta" onSubmit={submit}>
-          <input type="email" placeholder="Email address" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <button className="btn btn-lg" type="submit">Get Started ›</button>
+          <input aria-label="Email address" type="email" placeholder="Email address" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <button className="btn btn-lg" type="submit">Create your account <span aria-hidden="true">›</span></button>
         </form>
       </AnimatedContent>
+      <div className="landing-proof"><span>YOUR TASTE, LEARNED</span><span>PEER-POWERED PLAYBACK</span><span>OPEN MOVIE DEMOS</span></div>
+      <Footer />
     </main>
   )
 }
