@@ -1,4 +1,5 @@
 import { api } from '../../shared/api/client'
+export { posterCard } from './catalogUtils'
 
 export const getMedia = (q = '') => api(`/media${q ? `?q=${encodeURIComponent(q)}` : ''}`)
 export const getMediaItem = (id) => api(`/media/${encodeURIComponent(id)}`)
@@ -15,14 +16,3 @@ export async function recommend(path, options = {}) {
   if (!response.ok) throw new Error(`Recommender returned ${response.status}`)
   return response.json()
 }
-
-export const posterCard = (row) => ({
-  id: `ml-${row.item_id}`,
-  title: row.title,
-  year: row.year,
-  genres: row.genres ?? [],
-  posterUrl: row.poster_url,
-  ratingAvg: row.avg_rating ?? 0,
-  movieLensItemId: row.item_id,
-  videoId: null,
-})

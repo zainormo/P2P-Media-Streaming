@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Navbar from '../../shared/components/Navbar'
 import { getMyRatings, posterCard, recommend, saveRating } from './browseApi'
+import { countRatedTitles } from './catalogUtils'
 
 export default function Onboarding() {
   const [movies, setMovies] = useState([])
@@ -20,7 +21,7 @@ export default function Onboarding() {
     return () => { active = false }
   }, [])
 
-  const ratedCount = Object.keys(ratings).length
+  const ratedCount = countRatedTitles(ratings)
   const save = async () => {
     if (ratedCount < 5) return
     setBusy(true)

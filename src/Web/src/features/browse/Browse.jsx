@@ -6,6 +6,7 @@ import { useAuth } from '../auth/useAuth'
 import { getMedia, getMyRatings, posterCard, recommend, saveRating } from './browseApi'
 import MediaDetails from './MediaDetails'
 import MediaRow from './MediaRow'
+import { continueWatching as makeContinueWatching, filterCatalog, recommendationPreferences } from './catalogUtils'
 
 const progressKey = 'stremix-progress'
 const listKey = 'stremix-my-list'
@@ -32,11 +33,7 @@ export default function Browse() {
         setItems(catalog)
         const popularRows = await recommend('/popular?n=18').then(rows => rows.map(posterCard)).catch(() => catalog.filter(x => x.videoId || x.posterUrl).slice(0, 18))
         let recommended = popularRows
-        const preferences = ratings.map(rating => {
-          if (rating.movieLensItemId) return { item_id: rating.movieLensItemId, rating: rating.rating }
-          const ratedTitle = catalog.find(item => item.id === rating.mediaId)
-          return ratedTitle?.genres?.length ? { genres: ratedTitle.genres, rating: rating.rating } : null
-        }).filter(Boolean)
+        const preferences = recommendationPreferences(ratings, catalog)
         if (preferences.length) {
           recommended = await recommend('/recommend/from-ratings', {
             method: 'POST', body: { ratings: preferences, n: 18 },
@@ -66,15 +63,10 @@ export default function Browse() {
   }, [])
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return []
-    return items.filter(movie => movie.title?.toLowerCase().includes(q) || movie.genres?.some(g => g.toLowerCase().includes(q))).slice(0, 40)
+    return filterCatalog(items, query)
   }, [items, query])
   const featured = items.find(x => x.videoId) || items[0]
-  const continueWatching = (rows.watched || []).map(x => {
-    const item = items.find(i => i.id === x.id)
-    return item ? { ...item, progressPct: x.duration > 0 ? Math.min(99, Math.round(x.currentTime / x.duration * 100)) : 0 } : null
-  }).filter(Boolean).slice(0, 18)
+  const continueCards = makeContinueWatching(progress, items)
   const listItems = myList.map(id => items.find(i => i.id === id)).filter(Boolean)
 
   const toggleList = (movie) => {
@@ -111,7 +103,7 @@ export default function Browse() {
           <MediaRow title="Popular on Stremix" items={rows.popular || []} loading={loading} onSelect={openDetails} onRate={openDetails} />
           {rows.because?.length > 0 && <MediaRow title={rows.becauseTitle} items={rows.because} onSelect={openDetails} onRate={openDetails} />}
           {(rows.genres || []).map(([genre, cards]) => <MediaRow key={genre} title={`${genre} picks`} items={cards} loading={loading} onSelect={openDetails} onRate={openDetails} />)}
-          {continueWatching.length > 0 && <MediaRow title="Continue watching" items={continueWatching} onSelect={openDetails} onPlay={item => nav(`/watch/${item.id}`)} />}
+          {continueCards.length > 0 && <MediaRow title="Continue watching" items={continueCards} onSelect={openDetails} onPlay={item => nav(`/watch/${item.id}`)} />}
           {listItems.length > 0 && <MediaRow title="My List" items={listItems} onSelect={openDetails} onRate={openDetails} />}
         </div>
       </>}
