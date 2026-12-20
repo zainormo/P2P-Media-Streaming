@@ -15,6 +15,7 @@ appsettings.Local.json
 # Peer runtime chunk storage
 data/
 data[0-9]*/
+demo-videos/
 
 # Web
 node_modules/

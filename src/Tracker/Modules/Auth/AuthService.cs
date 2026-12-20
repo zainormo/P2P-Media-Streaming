@@ -29,6 +29,6 @@ public class AuthService(AppDbContext db, JwtTokenService jwt)
         var user = await db.Set<User>().FirstOrDefaultAsync(u => u.Email == email);
         if (user is null) return null;
         if (hasher.VerifyHashedPassword(user, user.PasswordHash, request.Password) == PasswordVerificationResult.Failed) return null;
-        return new AuthResponse(jwt.Create(user.Id, user.Username), user.Username);
+        return new AuthResponse(jwt.Create(user.Id, user.Username, user.Email), user.Username);
     }
 }
