@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Recommended for you</title>
+  <style>
+    body { background:#141414; color:#fff; font-family:sans-serif; padding:20px }
+    #row { display:flex; gap:14px; overflow-x:auto }
+    .card { width:150px; flex:none }
+    .card img { width:150px; height:225px; object-fit:cover; border-radius:6px; background:#333 }
+    .title { font-size:13px; margin-top:6px }
+    footer { margin-top:30px; font-size:11px; color:#888 }
+  </style>
+</head>
+<body>
+  <h2>Recommended for you</h2>
+  <div id="row"></div>
+  <footer>This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
+  <script>
+    fetch("http://127.0.0.1:8000/recommend/1?n=12")
+      .then(r => r.json())
+      .then(data => {
+        document.getElementById("row").innerHTML = data.items.map(m => `
+          <div class="card">
+            <img src="${m.poster_url ?? ''}" alt="${m.title}">
+            <div class="title">${m.title}</div>
+            <div class="title">⭐ ${m.avg_rating}</div>
+          </div>`).join("");
+      });
+  </script>
+</body>
+</html>
