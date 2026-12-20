@@ -27,6 +27,15 @@ using (var scope = app.Services.CreateScope())
             "RatingAvg" REAL NOT NULL
         );
         CREATE UNIQUE INDEX IF NOT EXISTS "IX_MediaItems_MovieLensItemId" ON "MediaItems" ("MovieLensItemId");
+        CREATE TABLE IF NOT EXISTS "UserRating" (
+            "UserId" TEXT NOT NULL,
+            "MediaId" TEXT NOT NULL,
+            "MovieLensItemId" INTEGER NULL,
+            "Rating" REAL NOT NULL,
+            "UpdatedAt" TEXT NOT NULL,
+            CONSTRAINT "PK_UserRating" PRIMARY KEY ("UserId", "MediaId")
+        );
+        CREATE INDEX IF NOT EXISTS "IX_UserRating_MovieLensItemId" ON "UserRating" ("MovieLensItemId");
         """);
     await CatalogSeedLoader.SeedIfEmptyAsync(db, Path.Combine(AppContext.BaseDirectory, "Seed", "catalog.json"));
 }
