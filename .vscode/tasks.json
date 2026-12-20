@@ -1,0 +1,85 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Tracker",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["run", "--no-build"],
+      "options": {
+        "cwd": "${workspaceFolder}/src/Tracker",
+        "env": {
+          "DOTNET_ROLL_FORWARD": "Major",
+          "ASPNETCORE_URLS": "http://localhost:5000",
+          "Catalog__AdminEmail": "demo-admin@local.test"
+        }
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Seeder Peer",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "run", "--no-build", "--",
+        "--Peer:Id=seed-a", "--Peer:Host=127.0.0.1", "--Peer:Port=6881",
+        "--Peer:StreamPort=8090", "--Peer:DataDir=demo-data/seed-a",
+        "--Peer:Seed:0:Id=bbb", "--Peer:Seed:0:File=${workspaceFolder}/demo-videos/bbb.mp4"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/src/Peer",
+        "env": { "DOTNET_ROLL_FORWARD": "Major" }
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Leecher Peer",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "run", "--no-build", "--",
+        "--Peer:Id=leecher-b", "--Peer:Host=127.0.0.1", "--Peer:Port=6882",
+        "--Peer:StreamPort=8091", "--Peer:DataDir=demo-data/leecher-b",
+        "--Peer:Download:0=bbb"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/src/Peer",
+        "env": { "DOTNET_ROLL_FORWARD": "Major" }
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Recommender API",
+      "type": "process",
+      "command": "python",
+      "args": ["-m", "uvicorn", "api:app", "--host", "127.0.0.1", "--port", "8000"],
+      "options": { "cwd": "${workspaceFolder}/Recommender" },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Web",
+      "type": "process",
+      "command": "npm",
+      "args": ["run", "dev", "--", "--host", "127.0.0.1"],
+      "options": {
+        "cwd": "${workspaceFolder}/src/Web",
+        "env": {
+          "VITE_RECOMMENDER_URL": "http://localhost:8000",
+          "VITE_STREAM_URL": "http://localhost:8091"
+        }
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Start All",
+      "dependsOrder": "parallel",
+      "dependsOn": ["Tracker", "Seeder Peer", "Leecher Peer", "Recommender API", "Web"],
+      "problemMatcher": []
+    }
+  ]
+}

@@ -17,6 +17,7 @@ appsettings.Local.json
 data/
 data[0-9]*/
 demo-videos/
+**/demo-data/
 
 # Web
 node_modules/

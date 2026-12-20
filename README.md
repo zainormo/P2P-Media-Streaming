@@ -1,130 +1,105 @@
 # Stremix — P2P Media Streaming & AI Recommender System
 
-A university semester project combining peer-to-peer chunk streaming (C# / ASP.NET Core / raw TCP sockets), custom data structures (Bloom filter, Min-Heap, rarest-first scheduler), a React web client, and a MovieLens-based SVD recommender (Python / FastAPI).
+A demo-ready media catalog with account ratings, a MovieLens SVD recommender, and verified peer-to-peer video delivery. The code stays in the existing .NET module, React feature-folder, and FastAPI layout.
 
-## Architecture Overview
+## Architecture and limits
 
-```text
-+------------------+       HTTP /api proxy        +--------------------+
-|   Web (React)    | ---------------------------> |  Tracker (ASP.NET) |
-|   Port 5173      |                              |  Port 5000         |
-+--------+---------+                              |  - Auth (JWT/SQLite|
-         |                                        |  - PeerRegistry    |
-         |  HTTP /recommend, /popular, /similar   |  - SwarmService    |
-         v                                        |  - MediaService    |
-+------------------+                              |  - SignalR PeerHub |
-| Recommender API  |                              +---------+----------+
-| (FastAPI + SVD)  |                                        ^
-| Port 8000        |                                        | Register /
-+------------------+                                        | Heartbeat /
-                                                            | Announce / Swarm
-+------------------+   HTTP video stream (8090)   +---------+----------+
-|  <video> player  | <--------------------------- |    Peer Worker     |
-+------------------+                              |  TCP: 6881         |
-                                                  |  Stream HTTP: 8090 |
-                                                  +---------+----------+
-                                                            ^
-                                                            | Raw TCP chunks
-                                                            | (512 KB, framed)
-                                                            v
-                                                  +--------------------+
-                                                  |   Other Peers      |
-                                                  |   TCP: 6882, ...   |
-                                                  +--------------------+
+The React browser talks to the Tracker API for account, catalog, and ratings data; to FastAPI for recommendation cards; and to the viewer's local Peer HTTP server for video. Each viewer must run the Peer app locally. Browsers cannot use this project's raw TCP chunk protocol, so the local Peer downloads SHA-256-verified chunks from other peers and serves the assembled stream over HTTP Range. Default local stream URL is `http://localhost:8090` and can be changed with `VITE_STREAM_URL`. This is not browser-to-browser WebRTC.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEMO.md](docs/DEMO.md), and [docs/DSA.md](docs/DSA.md) for diagrams, demo steps, and data structure explanations.
+
+## Prerequisites and one-time setup
+
+- .NET 8 SDK. On the provided .NET 10-only machine, commands below set `DOTNET_ROLL_FORWARD=Major` to run the net8.0 projects.
+- Node.js and npm.
+- Python 3 with `Recommender/requirements.txt` installed. The recommender also requires local `Recommender/data/` files: `svd_model.pkl`, `train.csv`, `test.csv`, `posters.csv`, and `ml-100k/u.item`.
+- `ffmpeg` for preparing demo videos.
+
+```bash
+DOTNET_ROLL_FORWARD=Major dotnet restore P2PStream.slnx
+DOTNET_ROLL_FORWARD=Major dotnet build P2PStream.slnx
+(cd src/Web && npm install)
+python -m pip install -r Recommender/requirements.txt
+scripts/prepare-videos.sh bbb
 ```
 
-### Repository Layout
+The catalog metadata is seeded by the tracker into SQLite on first startup. Poster and MovieLens metadata is included in `src/Tracker/Seed/catalog.json`. Video files remain local and are not committed.
 
-- `src/Common` — shared DTO contracts (`Auth`, `Media`, `Peers`) and protocol constants (`ChunkSize = 524288` / 512 KB, `MessageType`).
-- `src/Tracker` — ASP.NET Core minimal API tracker (SQLite + JWT auth, peer registry, swarm coordination, media catalog, SignalR hub).
-- `src/Peer` — .NET worker host (`PeerListener` TCP server, `PeerConnection` TCP client, `ChunkStore`, `ChunkDownloader`, `SeedService`, `HeartbeatService`, HTTP `StreamServer`).
-- `src/Web` — React + Vite frontend (`Landing`, `Login`, `Signup`, `Browse`, `Player`).
-- `Recommender/` — Python FastAPI service backed by a trained Surprise SVD model and MovieLens 100K data (`Recommender/data`, gitignored).
-- `tests/Peer.Tests`, `tests/Tracker.Tests` — xUnit test projects.
+## Start every service in VS Code
 
-## Service Ports
+Open this folder in VS Code and run **Tasks: Run Task → Start All**. The compound task starts:
 
-| Service | Default Port | Notes |
+| Service | Port(s) | Task |
 | --- | ---: | --- |
-| Tracker API + SignalR | `5000` | `http://localhost:5000` (proxied at `/api` by Vite) |
-| Peer TCP chunk server | `6881` | Use `6882`, `6883`, ... for additional local peers |
-| Peer HTTP StreamServer | `8090` | Use `8091`, `8092`, ... for additional local peers |
-| Recommender API (FastAPI) | `8000` | `http://localhost:8000` (Swagger UI at `/docs`) |
-| Web app (Vite dev server) | `5173` | `http://localhost:5173` |
+| Tracker API | 5000 | Tracker |
+| Seeder Peer | TCP 6881, HTTP stream 8090 | Seeder Peer |
+| Leecher Peer | TCP 6882, HTTP stream 8091 | Leecher Peer |
+| Recommender | 8000 | Recommender API |
+| Web | 5173 | Web |
 
-## Prerequisites
+The seeder task expects the prepared file `demo-videos/bbb.mp4`. The preparation script accepts any of the eight free catalog ids; no arguments downloads the full set. The Start All task sets `VITE_STREAM_URL` to `http://localhost:8091`, so the browser uses the leecher peer and receives chunks from the seeder. The general default is `http://localhost:8090`; both settings are documented in [src/Web/.env.example](src/Web/.env.example).
 
-- .NET SDK (targets `net8.0`; on machines with only .NET 9/10 runtimes installed, prefix `dotnet run` / `dotnet test` with `DOTNET_ROLL_FORWARD=Major`)
-- Node.js + npm
-- Python 3 (with `uvicorn`, `fastapi`, `joblib`, `numpy`, `pandas`, `scikit-surprise` in `.venv` or system Python)
-- FFmpeg (for preparing sample videos)
+In a second terminal, create/reuse a local demo account and register the free-video entries:
 
-## Running Every Service
-
-### 1. Build & test the .NET solution
 ```bash
-dotnet restore P2PStream.slnx
-dotnet build P2PStream.slnx
+DEMO_PASSWORD='choose-a-local-password' scripts/seed-demo.sh
+```
+
+The email defaults to `demo-admin@local.test` and must match `Catalog__AdminEmail` in `.vscode/tasks.json` so the login gets the admin role required for catalog seeding. The script does not store the password. Open `http://localhost:5173` and sign in with those credentials.
+
+## Manual service startup
+
+Run commands in separate terminals; the Peer working directory matters because it reads `appsettings.json` there.
+
+```bash
+# Tracker
+(cd src/Tracker && DOTNET_ROLL_FORWARD=Major dotnet run --no-build -- --urls http://localhost:5000)
+
+# Seeder (after scripts/prepare-videos.sh)
+(cd src/Peer && DOTNET_ROLL_FORWARD=Major dotnet run --no-build -- \
+  --Peer:Id=seed-a --Peer:Host=127.0.0.1 --Peer:Port=6881 --Peer:StreamPort=8090 \
+  --Peer:DataDir=demo-data/seed-a --Peer:Seed:0:Id=bbb \
+  --Peer:Seed:0:File="$PWD/../../demo-videos/bbb.mp4")
+
+# Leecher
+(cd src/Peer && DOTNET_ROLL_FORWARD=Major dotnet run --no-build -- \
+  --Peer:Id=leecher-b --Peer:Host=127.0.0.1 --Peer:Port=6882 --Peer:StreamPort=8091 \
+  --Peer:DataDir=demo-data/leecher-b --Peer:Download:0=bbb)
+
+# Recommender and Web
+(cd Recommender && python -m uvicorn api:app --host 127.0.0.1 --port 8000)
+(cd src/Web && npm run dev -- --host 127.0.0.1)
+```
+
+## Verification
+
+```bash
+DOTNET_ROLL_FORWARD=Major dotnet build P2PStream.slnx
 DOTNET_ROLL_FORWARD=Major dotnet test P2PStream.slnx
+(cd src/Web && npm test && npm run build)
+pytest -q
+python scripts/benchmark.py
+python scripts/evaluate_recommender.py
 ```
 
-### 2. Start the Tracker (port 5000)
-```bash
-DOTNET_ROLL_FORWARD=Major dotnet run --project src/Tracker
-```
+The benchmark writes measured local peer/HTTP baseline values to `docs/benchmarks.csv` and `docs/benchmarks.md`. The recommender script writes held-out MovieLens RMSE and Precision@10 to `docs/RECOMMENDER-EVALUATION.md`.
 
-### 3. Start Peers (seeder on 6881/8090, leecher on 6882/8091)
-```bash
-# Terminal A — Seeder (peer-1)
-DOTNET_ROLL_FORWARD=Major dotnet run --project src/Peer -- \
-  --Peer:Id=peer-1 --Peer:Port=6881 --Peer:StreamPort=8090 --Peer:DataDir=data1 \
-  --Peer:Seed:0:Id=sample --Peer:Seed:0:File=/path/to/sample.mp4
+## Troubleshooting
 
-# Terminal B — Leecher (peer-2)
-DOTNET_ROLL_FORWARD=Major dotnet run --project src/Peer -- \
-  --Peer:Id=peer-2 --Peer:Port=6882 --Peer:StreamPort=8091 --Peer:DataDir=data2 \
-  --Peer:Download:0=sample
-```
+- **.NET runtime says net8.0 is missing:** run commands with `DOTNET_ROLL_FORWARD=Major` as above; `global.json` is not required.
+- **Peer settings ignored or seed file missing:** launch from `src/Peer` or pass every setting as a CLI argument. Confirm `demo-videos/bbb.mp4` exists after running `scripts/prepare-videos.sh`.
+- **Catalog appears empty:** the tracker seeds SQLite on first startup from `src/Tracker/Seed/catalog.json`. Stop the tracker and remove only its local `stremix.db` if it predates catalog seeding, then restart. Re-run `scripts/seed-demo.sh` for demo video catalog entries.
+- **Login works but catalog seeding gets 403:** set `DEMO_EMAIL` to the same value as the tracker's `Catalog__AdminEmail` and restart the tracker before running the script.
+- **Player says local Peer is offline:** start the Peer task, check `http://localhost:8090/status/bbb`, then use Retry in the player. Use the leecher stream port only when `VITE_STREAM_URL` points to it.
+- **Recommendations unavailable:** check `http://localhost:8000/health` and ensure the local model/data files exist. A user with no ratings gets the Popular fallback.
 
-### 4. Start the Recommender API (port 8000)
-Requires `Recommender/data/` containing `svd_model.pkl`, `train.csv`, `posters.csv`, and `ml-100k/u.item`.
-```bash
-cd Recommender
-python -m uvicorn api:app --reload
-```
+## Free demo media and catalog rules
 
-### 5. Start the Web Frontend (port 5173)
-```bash
-cd src/Web
-npm install
-npm run dev
-```
+Only Blender open movies and other legally free/public-domain sources belong in the video catalog. `scripts/prepare-videos.sh` downloads Blender open movies and remuxes with `ffmpeg -c copy -movflags +faststart`; it documents the `bbb` media ID mapping. MovieLens entries and TMDB poster images are recommendation metadata; entries without a video clearly show “Demo: no video available”. The UI includes the required TMDB attribution.
 
-To create a production build:
-```bash
-cd src/Web
-npm run build
-```
+## Known limitations and future work
 
-## Supported Media Format (Progressive Streaming)
-
-HTML5 `<video>` can only start playback before the full file finishes downloading if the MP4 metadata (`moov` atom) is placed at the beginning of the file (`faststart`). Prepare sample MP4s with FFmpeg:
-
-```bash
-ffmpeg -i in.mp4 -c copy -movflags +faststart out.mp4
-```
-
-To generate a small test clip from scratch:
-
-```bash
-ffmpeg -f lavfi -i testsrc=duration=15:size=640x360:rate=30 \
-  -c:v libopenh264 -b:v 1000k -pix_fmt yuv420p -movflags +faststart sample.mp4
-```
-*(Use `-c:v libx264` instead of `libopenh264` if your FFmpeg build includes x264.)*
-
-`StreamServer` supports HTTP `Range` requests (`206 Partial Content`, `Accept-Ranges: bytes`, `Content-Range`, `Content-Length`, `416` for invalid ranges, and `503` + `Retry-After: 1` if a requested chunk has not arrived within `Peer:ChunkWaitSeconds`). Live buffering and peer stats are exposed at `GET http://localhost:8090/status/{mediaId}`.
-
-## Notes
-
-- Chunk size is standardized at **512 KB (`524288` bytes)** in `src/Common/Protocol/Constants.cs`.
-- Do not commit secrets, API keys (set `TMDB_KEY` as an environment variable when running `Recommender/fetch_posters.py`), `.venv/`, `node_modules/`, `bin/`, `obj/`, or `Recommender/data/`.
+- WebRTC would be needed for peers inside browsers; this project currently requires each viewer to run a local Peer process.
+- NAT traversal and encrypted peer transport are not implemented.
+- The SVD model is trained on MovieLens data. New website ratings are stored, but model retraining is a manual, documented step rather than a nightly pipeline.
+- The SQLite-backed catalog and local demo setup target a single-machine course demonstration, not production-scale deployment.
