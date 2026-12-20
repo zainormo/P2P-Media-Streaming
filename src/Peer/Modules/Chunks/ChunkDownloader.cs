@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net.Sockets;
 using Common.Contracts.Peers;
 using Common.DataStructures;
@@ -23,6 +24,7 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
 {
     readonly ConcurrentDictionary<string, int> playbackCursors = new();
     readonly ConcurrentDictionary<string, int> activePeers = new();
+    readonly ConcurrentDictionary<string, DateTime> deadPeersUntil = new();
     readonly SemaphoreSlim wakeSignal = new(0, 1);
 
     int hashMismatches;
@@ -135,9 +137,12 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
                     if (!scheduler.TryPickNext(cursor, windowSize, attemptedThisRound, out var index, out var rarity, out var reason))
                         break;
 
-                    var candidates = swarm.Where(p => p.MightHave(index)).ToList();
+                    var candidates = swarm.Where(p => p.MightHave(index) &&
+                        (!deadPeersUntil.TryGetValue(p.Info.PeerId, out var until) || until <= DateTime.UtcNow)).ToList();
                     var expectedHash = manifest.ChunkHashes[index];
                     var downloaded = false;
+                    string? failedPeer = null;
+                    long failureStarted = 0;
 
                     foreach (var peer in candidates)
                     {
@@ -145,6 +150,13 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
                             index, manifest.ChunkCount - 1, mediaId, reason, rarity, peer.Info.PeerId, peer.Info.Address);
 
                         var result = await TryFetchAsync(peer.Info.Address, mediaId, index, ct);
+                        if (result.Status == ChunkFetchStatus.Failed)
+                        {
+                            deadPeersUntil[peer.Info.PeerId] = DateTime.UtcNow.AddSeconds(10);
+                            failedPeer ??= peer.Info.PeerId;
+                            failureStarted = failureStarted == 0 ? Stopwatch.GetTimestamp() : failureStarted;
+                            continue;
+                        }
                         if (result.Status == ChunkFetchStatus.NotFound)
                         {
                             if (peer.Filter is not null)
@@ -174,6 +186,12 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
 
                         await store.WriteAsync(mediaId, index, result.Data, ct);
                         scheduler.MarkCompleted(index);
+                        if (failedPeer is not null && failureStarted != 0)
+                        {
+                            var elapsedMs = (long)Stopwatch.GetElapsedTime(failureStarted).TotalMilliseconds;
+                            log.LogWarning("Rerouted {MediaId} chunk {Index} from {FailedPeer} to {NextPeer} in {ElapsedMs} ms",
+                                mediaId, index, failedPeer, peer.Info.PeerId, elapsedMs);
+                        }
                         log.LogInformation("Verified chunk {Index}/{Last} for {MediaId} from {Peer} ({Reason}, rarity={Rarity}).",
                             index, manifest.ChunkCount - 1, mediaId, peer.Info.PeerId, reason, rarity);
                         downloaded = true;
@@ -222,13 +240,16 @@ public class ChunkDownloader(TrackerClient tracker, ChunkStore store, IConfigura
         }
     }
 
-    static async Task<ChunkFetchResult> TryFetchAsync(string address, string mediaId, int index, CancellationToken ct)
+    async Task<ChunkFetchResult> TryFetchAsync(string address, string mediaId, int index, CancellationToken ct)
     {
         try
         {
-            return await PeerConnection.FetchChunkAsync(address, mediaId, index, ct);
+            var connectMs = Math.Max(1, config.GetValue("Peer:ConnectTimeoutMs", 1500));
+            var readMs = Math.Max(1, config.GetValue("Peer:ReadTimeoutMs", 1500));
+            return await PeerConnection.FetchChunkAsync(address, mediaId, index,
+                TimeSpan.FromMilliseconds(connectMs), TimeSpan.FromMilliseconds(readMs), ct);
         }
-        catch (Exception e) when (e is IOException or SocketException or EndOfStreamException)
+        catch (Exception e) when (!ct.IsCancellationRequested && e is IOException or SocketException or EndOfStreamException or OperationCanceledException)
         {
             return new ChunkFetchResult(ChunkFetchStatus.Failed);
         }
