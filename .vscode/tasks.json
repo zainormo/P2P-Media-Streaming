@@ -54,7 +54,7 @@
     {
       "label": "Recommender API",
       "type": "process",
-      "command": "python",
+      "command": "${workspaceFolder}/.venv/bin/python",
       "args": ["-m", "uvicorn", "api:app", "--host", "127.0.0.1", "--port", "8000"],
       "options": { "cwd": "${workspaceFolder}/Recommender" },
       "isBackground": true,
